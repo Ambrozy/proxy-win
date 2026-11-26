@@ -26,6 +26,7 @@ internal sealed class ProxyWindow : Form
 {
     private readonly ListBox applications = new() { Dock = DockStyle.Fill, Height = 88,
         HorizontalScrollbar = true, SelectionMode = SelectionMode.MultiExtended };
+    private readonly TextBox processPathRegex = new() { Dock = DockStyle.Fill, PlaceholderText = "Выражение Go/RE2 для полного пути процесса" };
     private readonly TextBox host = new() { Dock = DockStyle.Fill, PlaceholderText = "proxy.example.com" };
     private readonly NumericUpDown port = new() { Minimum = 1, Maximum = 65535, Value = 1080, Width = 100 };
     private readonly ComboBox protocol = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
@@ -56,32 +57,34 @@ internal sealed class ProxyWindow : Form
         protocol.SelectedIndex = 0;
         protocol.SelectedIndexChanged += (_, _) => port.Value = protocol.SelectedIndex == 0 ? 1080 : 443;
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 3, RowCount = 10 };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 3, RowCount = 11 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 94));
-        for (int row = 1; row < 9; row++)
+        for (int row = 1; row < 10; row++)
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         AddRow(layout, 0, "Приложения", applications);
         var pickers = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         pickers.Controls.AddRange(new Control[] { installed, browse, remove });
         layout.Controls.Add(pickers, 2, 0);
-        AddRow(layout, 1, "Ссылка SOCKS5", proxyUri);
-        layout.Controls.Add(importProxy, 2, 1);
-        AddRow(layout, 2, "Протокол", protocol);
-        AddRow(layout, 3, "Сервер", host);
-        AddRow(layout, 4, "Порт", port);
-        AddRow(layout, 5, "Логин", username);
-        AddRow(layout, 6, "Пароль", password);
-        layout.Controls.Add(ipv4Dns, 1, 7);
+        AddRow(layout, 1, "Регулярное выражение", processPathRegex);
+        layout.SetColumnSpan(processPathRegex, 2);
+        AddRow(layout, 2, "Ссылка SOCKS5", proxyUri);
+        layout.Controls.Add(importProxy, 2, 2);
+        AddRow(layout, 3, "Протокол", protocol);
+        AddRow(layout, 4, "Сервер", host);
+        AddRow(layout, 5, "Порт", port);
+        AddRow(layout, 6, "Логин", username);
+        AddRow(layout, 7, "Пароль", password);
+        layout.Controls.Add(ipv4Dns, 1, 8);
         layout.SetColumnSpan(ipv4Dns, 2);
         var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
         actions.Controls.AddRange(new Control[] { start, stop, status });
-        layout.Controls.Add(actions, 0, 8);
+        layout.Controls.Add(actions, 0, 9);
         layout.SetColumnSpan(actions, 3);
-        layout.Controls.Add(log, 0, 9);
+        layout.Controls.Add(log, 0, 10);
         layout.SetColumnSpan(log, 3);
         Controls.Add(layout);
 
@@ -134,6 +137,7 @@ internal sealed class ProxyWindow : Form
                 return;
 
             AddApplications((settings.Applications ?? []).Where(path => !string.IsNullOrWhiteSpace(path)));
+            processPathRegex.Text = settings.ProcessPathRegex;
             protocol.SelectedIndex = settings.Https ? 1 : 0;
             host.Text = settings.Host;
             if (settings.Port is >= 1 and <= 65535)
@@ -156,6 +160,7 @@ internal sealed class ProxyWindow : Form
             new AppSettings
             {
                 Applications = applications.Items.Cast<string>().ToArray(),
+                ProcessPathRegex = processPathRegex.Text.Trim(),
                 Https = protocol.SelectedIndex == 1,
                 Host = host.Text,
                 Port = (int)port.Value,
@@ -219,9 +224,10 @@ internal sealed class ProxyWindow : Form
         if (server.StartsWith('[') && server.EndsWith(']'))
             server = server[1..^1];
         var paths = applications.Items.Cast<string>().ToArray();
-        if (paths.Length == 0 || paths.Any(path => !File.Exists(path)))
+        string pattern = processPathRegex.Text.Trim();
+        if (paths.Length == 0 && pattern.Length == 0)
         {
-            MessageBox.Show(this, "Добавьте хотя бы один EXE. Если файл перемещён или удалён, обновите список.", Text);
+            MessageBox.Show(this, "Добавьте хотя бы один EXE или введите регулярное выражение.", Text);
             return;
         }
         if (!IPAddress.TryParse(server, out _) && Uri.CheckHostName(server) != UriHostNameType.Dns)
@@ -240,7 +246,7 @@ internal sealed class ProxyWindow : Form
         try
         {
             var config = ProxyConfig.Create(paths, server, (int)port.Value, protocol.SelectedIndex == 1,
-                username.Text, password.Text, ipv4Dns.Checked);
+                username.Text, password.Text, ipv4Dns.Checked, pattern);
             string enginePath = Path.Combine(AppContext.BaseDirectory, "engine", "sing-box.exe");
             var worker = new Process
             {
@@ -371,7 +377,7 @@ internal sealed class ProxyWindow : Form
     {
         start.Enabled = !active;
         stop.Enabled = active;
-        foreach (var field in new Control[] { applications, installed, browse, proxyUri, importProxy, protocol, host, port, username, password, ipv4Dns })
+        foreach (var field in new Control[] { applications, processPathRegex, installed, browse, proxyUri, importProxy, protocol, host, port, username, password, ipv4Dns })
             field.Enabled = !active;
         UpdateRemoveButton();
         status.Text = message;

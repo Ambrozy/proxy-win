@@ -8,7 +8,7 @@ internal static class ProxyConfig
             @"\.+*?()|[]{}^$".Contains(c) ? "\\" + c : c.ToString())) + "$";
 
     public static string Create(IEnumerable<string> apps, string host, int port, bool https,
-        string username, string password, bool ipv4Dns = false)
+        string username, string password, bool ipv4Dns = false, string processPathRegex = "")
     {
         var upstream = new Dictionary<string, object>
         {
@@ -25,7 +25,9 @@ internal static class ProxyConfig
         else
             upstream["version"] = "5";
 
-        var paths = apps.Select(ExactWindowsPath).ToArray();
+        var paths = apps.Select(ExactWindowsPath).ToList();
+        if (processPathRegex.Length > 0)
+            paths.Add(processPathRegex);
         var rules = new List<object>();
         if (https)
             rules.Add(new { process_path_regex = paths, network = "udp", action = "reject" });

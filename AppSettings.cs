@@ -8,6 +8,7 @@ internal sealed record AppSettings
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     public string[] Applications { get; init; } = [];
+    public string ProcessPathRegex { get; init; } = "";
     public bool Https { get; init; }
     public string Host { get; init; } = "";
     public int Port { get; init; } = 1080;
